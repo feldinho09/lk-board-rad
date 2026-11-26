@@ -23,6 +23,8 @@ export interface ExportOptions {
   /** Spickzettel pro Etappe: Sendeablauf, Punkte an der Strecke */
   sheetRundown?: boolean;
   sheetGeo?: boolean;
+  /** Aussprache-Liste aller Fahrer mit erfasster Aussprache */
+  pronunciations?: boolean;
   fontScale: 'normal' | 'gross';
 }
 
@@ -37,6 +39,7 @@ export const DEFAULT_EXPORT: ExportOptions = {
   topics: 'stern',
   sheetRundown: false,
   sheetGeo: false,
+  pronunciations: false,
   fontScale: 'normal',
 };
 
@@ -102,10 +105,18 @@ export function buildExportDoc(d: ExportData, o: ExportOptions, now = new Date()
         block.push({ table: { headerRows: 1, widths: [34, 62, '*'], body: [['km', 'Art', 'Punkt'].map((t) => ({ text: t, style: 'label' })), ...pts.map((p) => [
           { text: kmToGo(len, p.km).toFixed(1), bold: true, alignment: 'right' },
           kindLabel[p.kind] ?? p.kind,
-          { stack: [{ text: [{ text: `${p.starred ? '» ' : ''}${p.name}`, bold: true }, p.kind === 'anstieg' && climbText(p) ? { text: `  ${climbText(p)}`, color: '#c0392b' } : ''] }, ...(p.summary ? [{ text: p.summary, style: 'meta' }] : []), ...rich(p.notes)] },
+          { stack: [{ text: [{ text: `${p.starred ? '» ' : ''}${p.name}`, bold: true }, p.kind === 'anstieg' && climbText(p) ? { text: `  ${climbText(p)}`, color: '#c0392b' } : ''] }, ...(p.times?.some(Boolean) ? [{ text: p.times.map((t, i) => (t ? `${s.scheduleHeads?.[i] ?? ''} ${t}`.trim() : '')).filter(Boolean).join(' · '), style: 'meta' }] : []), ...(p.summary ? [{ text: p.summary, style: 'meta' }] : []), ...rich(p.notes)] },
         ])] }, layout: 'lightHorizontalLines' });
       }
       if (block.length) content.push({ text: `Spickzettel ${name}${s.date ? ' · ' + new Date(s.date + 'T12:00:00Z').toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'numeric' }) : ''}`, style: 'h2', pageBreak: content.length > 3 ? 'before' : undefined }, ...block);
+    }
+  }
+
+  if (o.pronunciations) {
+    const list = d.entries.filter((e) => e.status === 'aktiv').map((e) => ({ e, pr: e.pronunciation || (e.riderId ? d.riders.get(e.riderId)?.pronunciation : undefined) })).filter((x) => x.pr);
+    if (list.length) {
+      content.push({ text: 'Aussprache', style: 'h2', pageBreak: content.length > 3 ? 'before' : undefined });
+      content.push({ table: { headerRows: 1, widths: [26, '*', 36, '*'], body: [['Nr.', 'Name', 'Nation', 'Aussprache'].map((t) => ({ text: t, style: 'label' })), ...list.map(({ e, pr }) => [e.bib ?? '', { text: e.name, bold: true }, e.nation ?? (e.riderId ? d.riders.get(e.riderId)?.nation ?? '' : ''), pr!])] }, layout: 'lightHorizontalLines' });
     }
   }
 

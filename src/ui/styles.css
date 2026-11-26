@@ -278,3 +278,43 @@ button.kindchip.on { border-color: var(--flag); background: var(--star-bg); }
 
 .live-board .startlist .row .btn { display: inline-flex; width: auto; align-items: center; background: var(--raised); border: 1px solid var(--line); padding: 0 10px; }
 .live-board .startlist .row .btn:hover { background: var(--line); }
+
+/* Sicherungsordner */
+.sync-offer { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; gap: 8px; align-items: center; box-shadow: 0 8px 24px rgba(0,0,0,.35); background: var(--tarmac); }
+a.badge { text-decoration: none; }
+
+/* Schon erwähnt */
+.mention-btn { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: var(--tarmac); color: var(--dim); cursor: pointer; font-size: .9rem; line-height: 1; padding: 0; }
+.mention-btn:hover { border-color: var(--ok); color: var(--ok); }
+.mention-btn.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+.said { opacity: .5; }
+.said b, .said .grow { text-decoration: line-through; text-decoration-color: var(--ok); }
+.live-text ul.starred li { align-items: flex-start; gap: 8px; }
+.live-text ul.starred li.said { opacity: .5; }
+.live-topic { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line); }
+.still-row { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+.still-row .kind { margin-right: 4px; }
+
+/* Feld: Nation, Status, Geburtstage */
+.nat { font-size: .7rem; letter-spacing: .04em; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.live-board .startlist .nat { margin-left: 0; align-self: center; }
+.live-board .startlist .st { font-size: .7rem; color: var(--kerb); font-weight: 700; text-decoration: none; align-self: center; }
+.live-board .startlist button.out .grow { text-decoration: line-through; }
+.live-board .startlist button.out { text-decoration: none; }
+.status-line { display: flex; gap: 8px; align-items: center; margin: 4px 0 6px; }
+.status-line select { font-size: .85rem; padding: 2px 6px; color: var(--dim); }
+.status-line .err { font-size: 1.1rem; }
+.today-row { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 6px 0; color: var(--paint); cursor: pointer; font-size: 1rem; }
+.today-row:hover { background: var(--raised); }
+.today-row .bib { font-family: var(--display); color: var(--accent); min-width: 2em; text-align: right; }
+
+/* Marschtabelle */
+.times { display: flex; flex-wrap: wrap; gap: 10px; font-variant-numeric: tabular-nums; font-size: .92rem; margin-top: 2px; }
+.times small { color: var(--dim); font-size: .7rem; }
+
+/* LIVE rechts: Etappe, Sendung und Strecke in einem Block */
+.side-stage .side-facts { margin: 0 0 6px; font-size: 1.05rem; }
+.side-stage > .panel { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 8px 0 0; margin: 8px 0 0; box-shadow: none; }
+.side-stage > .panel h2 { font-size: 1rem; }
+.side-stage .onair { margin-top: 4px; }
+.side-stage .side-sub { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }

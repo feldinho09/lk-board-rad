@@ -1,3 +1,4 @@
+import { MentionBtn, starKey, useMention } from './mention';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HIGHLIGHTS, STAR, isRich, sanitize, splitStarred, toEditorHtml } from '../domain/richtext';
 
@@ -80,16 +81,32 @@ export function RichView({ value, className }: { value?: string | null; classNam
 }
 
 /** LIVE: Stern-Zeilen zuoberst (hervorgehoben), danach der übrige Text. */
-export function LiveText({ value, emptyText }: { value?: string | null; emptyText?: string }) {
+export function LiveText({ value, emptyText, scope }: { value?: string | null; emptyText?: string; scope?: string }) {
   const { starred, rest } = splitStarred(value);
   if (!starred.length && !rest) return emptyText ? <p className="muted small">{emptyText}</p> : null;
   return (
     <div className="live-text">
-      {starred.length > 0 && (
-        <ul className="starred">{starred.map((h, i) => <li key={i} dangerouslySetInnerHTML={{ __html: sanitize(`<div>${h}</div>`) }} />)}</ul>
-      )}
+      {starred.length > 0 && <StarredList items={starred} scope={scope} />}
       {rest && <RichView value={rest} />}
     </div>
+  );
+}
+
+/** ★-Zeilen; in LIVE mit Knopf „erwähnt“ (scope = Fahrer, Etappe, Rennen …). */
+export function StarredList({ items, scope }: { items: string[]; scope?: string }) {
+  const m = useMention();
+  return (
+    <ul className="starred">
+      {items.map((h, i) => {
+        const k = scope && m ? starKey(scope, h) : '';
+        return (
+          <li key={i} className={k && m!.has(k) ? 'said' : ''}>
+            <span className="grow" dangerouslySetInnerHTML={{ __html: sanitize(`<div>${h}</div>`) }} />
+            {k && <MentionBtn k={k} />}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

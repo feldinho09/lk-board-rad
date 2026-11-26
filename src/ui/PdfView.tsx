@@ -58,7 +58,8 @@ export function PdfView() {
         <h3 style={{ marginTop: 14 }}>Spickzettel {o.onlyStage != null ? `(${stageLabel({ number: o.onlyStage })})` : 'pro Etappe'}</h3>
         <div className="row">
           <label className="check"><input type="checkbox" checked={!!o.sheetRundown} onChange={(e) => set({ sheetRundown: e.target.checked })} /> SRF-Sendeablauf</label>
-          <label className="check"><input type="checkbox" checked={!!o.sheetGeo} onChange={(e) => set({ sheetGeo: e.target.checked })} /> Punkte an der Strecke (km to go)</label>
+          <label className="check"><input type="checkbox" checked={!!o.sheetGeo} onChange={(e) => set({ sheetGeo: e.target.checked })} /> Punkte an der Strecke (km to go, mit Marschtabelle)</label>
+          <label className="check"><input type="checkbox" checked={!!o.pronunciations} onChange={(e) => set({ pronunciations: e.target.checked })} /> Aussprache-Liste</label>
         </div>
         {race.kind === 'rundfahrt' && !o.stages && (
           <div className="row" style={{ marginTop: 6 }}>

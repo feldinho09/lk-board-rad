@@ -52,7 +52,7 @@ function toCsv(rows: Record<string, unknown>[], cols: string[]): string {
   return '﻿' + [cols.join(';'), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(';'))].join('\r\n');
 }
 
-export async function buildArchive(snapshot?: DataSnapshot, note?: string): Promise<{ bytes: Uint8Array; manifest: Manifest }> {
+export async function buildArchive(snapshot?: DataSnapshot, note?: string, extra?: Record<string, string>): Promise<{ bytes: Uint8Array; manifest: Manifest }> {
   const data = snapshot ?? (await readSnapshot());
   const dataBytes = strToU8(JSON.stringify(data));
   const riders = data.riders.filter((r) => !r.deleted);
@@ -67,6 +67,7 @@ export async function buildArchive(snapshot?: DataSnapshot, note?: string): Prom
     counts: Object.fromEntries(DATA_TABLES.map((t) => [t, data[t].length])),
     files: {},
     note,
+    ...extra,
   };
   for (const [name, bytes] of Object.entries(files)) manifest.files[name] = { sha256: await sha256(bytes), bytes: bytes.length };
   const zip = zipSync({ ...files, 'manifest.json': strToU8(JSON.stringify(manifest, null, 2)) }, { level: 6 });
@@ -142,6 +143,7 @@ export async function restoreFull(v: VerifiedArchive): Promise<void> {
       if (v.data[t].length) await db.table(t).bulkPut(v.data[t]);
     }
   });
+  await db.device.put({ key: 'lastChange', value: nowIso() });
 }
 
 /** Einen Wiederherstellungspunkt zurückspielen (vorher wird der aktuelle Stand gesichert). */

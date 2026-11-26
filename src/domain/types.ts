@@ -90,6 +90,10 @@ export interface Stage extends Versioned {
   broadcast?: { title?: string; channel?: string; start?: string; end?: string; notes?: string };
   /** LIVE: Rennsituation (Spitze, Verfolger, Feld …) */
   situation?: { groups: SituationGroup[]; at?: string };
+  /** Marschtabelle: Überschriften der Zeitspalten (z. B. „44 km/h“) */
+  scheduleHeads?: string[];
+  /** LIVE: an dieser Etappe schon erwähnt (Schlüssel „topic:…“, „star:…“, „geo:…“) */
+  mentioned?: string[];
 }
 
 export interface SituationGroup {
@@ -114,6 +118,10 @@ export interface Entry extends Versioned {
   riderId?: string;
   /** PCS-Kennung aus der eingefügten Startliste (für den direkten Link zur Fahrerseite) */
   pcsSlug?: string;
+  /** Nation (IOC-Kürzel, z. B. SUI) – aus der Flagge der eingefügten PCS-Startliste */
+  nation?: string;
+  /** Aussprache für dieses Rennen (auch ohne Profil) */
+  pronunciation?: string;
   status: EntryStatus;
   /** Etappe, ab der der Status gilt */
   statusStage?: number;
@@ -192,7 +200,9 @@ export interface GeoPoint extends Versioned {
   climbCategory?: 'HC' | '1' | '2' | '3' | '4';
   /** ausgeblendet (bleibt erhalten, damit ein neuer Abruf ihn nicht wieder einfügt) */
   hidden?: boolean;
-  source: 'wikipedia' | 'eigen';
+  /** Durchfahrtszeiten aus der Marschtabelle (je Zeitspalte eine) */
+  times?: string[];
+  source: 'wikipedia' | 'eigen' | 'marschtabelle';
 }
 
 /** Sendeablauf (SRF-Programm) je Etappe */

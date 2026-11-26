@@ -92,7 +92,7 @@ export function parsePcsStartlist(text: string): PcsStartlist | null {
  * auch das HTML in die Zwischenablage, darin stehen die Links „rider/tadej-pogacar“.
  * Nur Text, den der Nutzer selbst eingefügt hat – kein Abruf.
  */
-export interface PcsRiderLink { name: string; slug: string; bib?: string }
+export interface PcsRiderLink { name: string; slug: string; bib?: string; /** ISO-Länderkürzel aus der Flagge (z. B. „ch“) */ flag?: string }
 
 /** Kennung aus einer Adresse: „…/rider/tadej-pogacar“, „rider/tadej-pogacar/statistics“, „rider.php?id=…“ nicht. */
 export function slugFromHref(href: string): string | undefined {
@@ -120,7 +120,10 @@ export function pcsRiderLinks(html: string): PcsRiderLink[] {
       const before = (box.textContent ?? '').split(a.textContent ?? '\u0000')[0].replace(/\s+/g, ' ').trim();
       bib = before.match(/(?:^|\s)(\d{1,3})$/)?.[1];
     }
-    out.push({ name, slug, bib });
+    // Flagge: <span class="flag ch"> im selben Eintrag (oder im Link)
+    const fl = (a.querySelector('.flag') ?? box?.querySelector('.flag') ?? a.previousElementSibling?.closest('.flag'))?.getAttribute('class') ?? '';
+    const flag = fl.split(/\s+/).find((c) => /^[a-z]{2}$/.test(c));
+    out.push({ name, slug, bib, ...(flag ? { flag } : {}) });
   }
   return out;
 }
@@ -133,6 +136,16 @@ const words = (s: string) => normalize(s).split(' ').filter((w) => w.length > 1)
  * enthält alle Namensteile von „Jonas Vingegaard“). Nur eindeutige Treffer.
  */
 export function matchPcsSlugs(entries: { bib?: string; name: string }[], links: PcsRiderLink[]): (string | undefined)[] {
+  return matchPcsLinks(entries, links).map((l) => l?.slug);
+}
+
+/** Wie matchPcsSlugs, liefert aber den ganzen Link (mit Flagge). */
+export function matchPcsLinks(entries: { bib?: string; name: string }[], links: PcsRiderLink[]): (PcsRiderLink | undefined)[] {
+  const bySlug = new Map(links.map((l) => [l.slug, l]));
+  return matchSlugs(entries, links).map((s) => (s ? bySlug.get(s) : undefined));
+}
+
+function matchSlugs(entries: { bib?: string; name: string }[], links: PcsRiderLink[]): (string | undefined)[] {
   const key = (s: string) => words(s).sort().join(' ');
   const byName = new Map<string, string | null>();
   for (const l of links) { const k = key(l.name); if (k) byName.set(k, byName.has(k) && byName.get(k) !== l.slug ? null : l.slug); }

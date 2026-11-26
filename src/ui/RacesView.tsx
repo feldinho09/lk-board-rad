@@ -6,7 +6,8 @@ import {
   addRidersToRace, addStage, applyStartlist, createRace, entryPcsUrl, createTopic, deleteRace, pcsRaceUrl, profileFromEntry, profilesByLastRace,
   raceEntries, raceStages, removeEntry, removeStage, saveRaceSection, setEntryStatus, updateEntry, updateRace, updateStage, type StartlistResult,
 } from '../domain/center';
-import { matchPcsSlugs, parsePcsStartlist, pcsRiderLinks } from '../import/pcsPaste';
+import { matchPcsLinks, parsePcsStartlist, pcsRiderLinks } from '../import/pcsPaste';
+import { iocFromIso } from '../domain/field';
 import { createRestorePoint } from '../backup/archive';
 import { normalize } from '../domain/text';
 import { RichField } from './rich';
@@ -203,7 +204,7 @@ function Startlist({ race }: { race: Race }) {
       {carry && <CarryRiders race={race} entries={entries} onDone={() => setCarry(false)} />}
       {entries.length ? (
         <table className="tbl" style={{ marginTop: 10 }}>
-          <thead><tr><th>Nr.</th><th>Name</th><th>Team</th><th>PCS</th><th>Profil</th><th>Status</th><th /></tr></thead>
+          <thead><tr><th>Nr.</th><th>Name</th><th>Team</th><th>Aussprache</th><th>PCS</th><th>Profil</th><th>Status</th><th /></tr></thead>
           <tbody>{shown.map((e) => <EntryRow key={e.id} e={e} race={race} />)}</tbody>
         </table>
       ) : <p className="muted" style={{ marginTop: 12 }}>Noch keine Startliste. Öffne die Startliste auf PCS, kopiere sie (Strg A, Strg C) und füge sie hier ein – oder übernimm deine Profil-Fahrer.</p>}
@@ -217,8 +218,9 @@ function EntryRow({ e, race }: { e: Entry; race: Race }) {
     <>
       <tr className={e.status !== 'aktiv' ? 'out' : ''}>
         <td style={{ width: 70 }}><CommitInput value={e.bib} style={{ width: 56 }} onCommit={(v) => updateEntry(e.id, { bib: v.trim() || undefined })} aria-label={`Startnummer ${e.name}`} /></td>
-        <td>{e.riderId ? <a href={`#fahrer-${e.riderId}`}>{e.name}</a> : e.name}</td>
+        <td>{e.riderId ? <a href={`#fahrer-${e.riderId}`}>{e.name}</a> : e.name}{e.nation ? <span className="nat">{e.nation}</span> : null}</td>
         <td className="small">{e.team}</td>
+        <td><CommitInput value={e.pronunciation} placeholder={e.riderId ? 'im Profil' : 'Aussprache'} style={{ width: 130 }} onCommit={(v) => updateEntry(e.id, { pronunciation: v.trim() || undefined })} aria-label={`Aussprache ${e.name}`} title="Aussprache für dieses Rennen (sonst gilt die aus dem Profil)" /></td>
         <td>{e.pcsSlug ? <PcsLink url={entryPcsUrl(e)} title={`PCS-Fahrerseite (${e.pcsSlug})`} /> : <span className="muted small" title="Kein Link zur PCS-Fahrerseite. Startliste direkt aus PCS kopieren und neu einfügen.">–</span>}</td>
         <td>{e.riderId ? <span className="chip flag">Profil</span> : <button className="btn small" onClick={async () => { const r = await profileFromEntry(e.id); go(`fahrer-${r.id}`); }}>+ Profil</button>}</td>
         <td>
@@ -231,7 +233,7 @@ function EntryRow({ e, race }: { e: Entry; race: Race }) {
           <button className="btn small danger" title="Aus der Startliste entfernen" onClick={async () => { if (await confirmDialog(`${e.name} aus der Startliste von ${race.name} entfernen?`, 'Entfernen')) await removeEntry(e.id); }}>✕</button>
         </td>
       </tr>
-      {note && <tr><td colSpan={6}><RichField label={`Notiz ${e.name} bei ${race.name}`} value={e.note} onSave={(h) => updateEntry(e.id, { note: h })} placeholder="Rolle im Team, Ziel bei diesem Rennen …" /></td></tr>}
+      {note && <tr><td colSpan={8}><RichField label={`Notiz ${e.name} bei ${race.name}`} value={e.note} onSave={(h) => updateEntry(e.id, { note: h })} placeholder="Rolle im Team, Ziel bei diesem Rennen …" /></td></tr>}
     </>
   );
 }
@@ -244,13 +246,13 @@ function StartlistPaste({ race, onDone }: { race: Race; onDone: () => void }) {
   const parsed = useMemo(() => (text.trim() ? parsePcsStartlist(text) : null), [text]);
   // PCS-Kennungen aus den mitkopierten Links
   const links = useMemo(() => pcsRiderLinks(html), [html]);
-  const slugs = useMemo(() => (parsed ? matchPcsSlugs(parsed.entries, links) : []), [parsed, links]);
+  const slugs = useMemo(() => (parsed ? matchPcsLinks(parsed.entries, links) : []), [parsed, links]);
   const withSlug = slugs.filter(Boolean).length;
   const anchors = useMemo(() => (html.match(/<a\s/gi) ?? []).length, [html]);
   const apply = async () => {
     if (!parsed) return;
     await createRestorePoint(`Vor Startliste ${race.name}`);
-    setRes(await applyStartlist(race.id, parsed.entries.map((e, i) => ({ bib: e.bib, name: e.name, team: e.team, pcsSlug: slugs[i] })), { removeMissing }));
+    setRes(await applyStartlist(race.id, parsed.entries.map((e, i) => ({ bib: e.bib, name: e.name, team: e.team, pcsSlug: slugs[i]?.slug, nation: iocFromIso(slugs[i]?.flag) })), { removeMissing }));
     setText(''); setHtml('');
   };
   return (

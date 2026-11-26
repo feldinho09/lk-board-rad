@@ -161,7 +161,7 @@ export interface StartlistResult { added: number; updated: number; unchanged: nu
  * Namen wiedergefunden; Notizen und Status bleiben erhalten. Profile werden über den Namen
  * verknüpft. Fahrer, die nicht mehr in der Liste stehen, werden nur mit `removeMissing` entfernt.
  */
-export async function applyStartlist(raceId: string, rows: { bib?: string; name: string; team?: string; pcsSlug?: string }[], opts: { removeMissing?: boolean } = {}): Promise<StartlistResult> {
+export async function applyStartlist(raceId: string, rows: { bib?: string; name: string; team?: string; pcsSlug?: string; nation?: string }[], opts: { removeMissing?: boolean } = {}): Promise<StartlistResult> {
   const riders = await allRiders();
   const existing = await raceEntries(raceId);
   const res: StartlistResult = { added: 0, updated: 0, unchanged: 0, linked: 0, removed: 0, withProfile: 0 };
@@ -175,21 +175,24 @@ export async function applyStartlist(raceId: string, rows: { bib?: string; name:
       const profile = findRiderByName(riders, name);
       if (cur) {
         seen.add(cur.id);
-        const next: Entry = { ...cur, bib: row.bib ?? cur.bib, team: row.team ?? cur.team, name: cur.name, riderId: cur.riderId ?? profile?.id, pcsSlug: row.pcsSlug ?? cur.pcsSlug };
+        const next: Entry = { ...cur, bib: row.bib ?? cur.bib, team: row.team ?? cur.team, name: cur.name, riderId: cur.riderId ?? profile?.id, pcsSlug: row.pcsSlug ?? cur.pcsSlug, nation: row.nation ?? cur.nation };
         if (!cur.riderId && profile) res.linked++;
-        if (next.bib !== cur.bib || next.team !== cur.team || next.riderId !== cur.riderId || next.pcsSlug !== cur.pcsSlug) { await w.put('entries', next); res.updated++; } else res.unchanged++;
+        if (next.bib !== cur.bib || next.team !== cur.team || next.riderId !== cur.riderId || next.pcsSlug !== cur.pcsSlug || next.nation !== cur.nation) { await w.put('entries', next); res.updated++; } else res.unchanged++;
         if (next.riderId) res.withProfile++;
       } else {
-        const e = newRecord<New<Entry>>({ raceId, bib: row.bib, name, team: row.team, riderId: profile?.id, pcsSlug: row.pcsSlug, status: 'aktiv' }) as Entry;
+        const e = newRecord<New<Entry>>({ raceId, bib: row.bib, name, team: row.team, riderId: profile?.id, pcsSlug: row.pcsSlug, nation: row.nation, status: 'aktiv' }) as Entry;
         await w.put('entries', e);
         res.added++;
         if (profile) { res.linked++; res.withProfile++; }
         seen.add(e.id);
       }
-      // Profil ohne PCS-Kennung: aus der Startliste ergänzen
+      // Profil ohne PCS-Kennung bzw. Nation: aus der Startliste ergänzen
       const pid = cur?.riderId ?? profile?.id;
       const p = pid ? riders.find((r) => r.id === pid) : undefined;
-      if (row.pcsSlug && p && !p.pcsSlug && !slugged.has(p.id)) { slugged.add(p.id); await w.put('riders', { ...p, pcsSlug: row.pcsSlug }); }
+      if (p && !slugged.has(p.id) && ((row.pcsSlug && !p.pcsSlug) || (row.nation && !p.nation))) {
+        slugged.add(p.id);
+        await w.put('riders', { ...p, pcsSlug: p.pcsSlug || row.pcsSlug, nation: p.nation || row.nation });
+      }
     }
     if (opts.removeMissing) for (const e of existing) if (!seen.has(e.id)) { await w.remove('entries', e.id); res.removed++; }
   });
@@ -241,7 +244,7 @@ export async function profileFromEntry(entryId: string): Promise<Rider> {
   const e = await db.entries.get(entryId);
   if (!e) throw new Error('Eintrag nicht gefunden');
   const n = splitName(e.name);
-  const r = await createRider({ ...n, name: e.name, team: e.team, pcsSlug: e.pcsSlug });
+  const r = await createRider({ ...n, name: e.name, team: e.team, pcsSlug: e.pcsSlug, nation: e.nation });
   await updateEntry(e.id, { riderId: r.id });
   return r;
 }

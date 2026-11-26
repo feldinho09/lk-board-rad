@@ -3,12 +3,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { setDevice, db } from '../db/db';
 import { GEO_KINDS, type GeoKind, type GeoPoint, type Race, type Route, type Stage } from '../domain/types';
 import { climbGradient, climbStats, climbText, fetchSummary, findAlongRoute, kmToGo, parseGpx } from '../domain/geo';
+import { applyMarschtabelle, parseMarschtabelle } from '../domain/marsch';
 import { addFound, addPoint, removePoint, removeRoute, saveRoute, stagePoints, stageRoute, updatePoint } from '../domain/geoStore';
 import { updateStage } from '../domain/center';
 import { normalize } from '../domain/text';
 import { createRestorePoint } from '../backup/archive';
 import { RichField, RichView } from './rich';
 import { CommitInput } from './inputs';
+import { MentionBtn, useMention } from './mention';
 import { confirmDialog } from './dialogs';
 import { stageLabel, useCurrent } from './state';
 
@@ -49,6 +51,8 @@ function Geo({ race, stage }: { race: Race; stage: Stage }) {
         <RouteCard race={race} stage={stage} route={route} points={points.filter((p) => !p.hidden)} />
       </div>
 
+      <MarschPanel stage={stage} length={length} />
+
       <div className="panel">
         <div className="section-head"><h3>Region, Landschaft, Verlauf</h3><span className="hint">eigene Notizen zur Etappe</span></div>
         <RichField label={`Geographisches ${stageLabel(stage, race.kind)}`} value={stage.geoNotes} onSave={(h) => updateStage(stage.id, { geoNotes: h })} placeholder="Region, Landschaft, Wetter, Wind, Weinbau, Geschichte der Gegend …" />
@@ -69,7 +73,7 @@ function Geo({ race, stage }: { race: Race; stage: Stage }) {
         </div>
         <AddPoint race={race} stage={stage} length={length} />
         <div className="geo-list">
-          {shown.map((p) => <PointRow key={p.id} p={p} route={route} length={length} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />)}
+          {shown.map((p) => <PointRow key={p.id} p={p} route={route} length={length} heads={stage.scheduleHeads} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />)}
           {!shown.length && <p className="muted">{points.length ? 'Keine Treffer.' : 'Noch keine Punkte. Lade oben die Strecke (GPX) und hole Orte und Sehenswürdigkeiten von Wikipedia – oder erfasse eigene Punkte mit km.'}</p>}
         </div>
       </div>
@@ -172,7 +176,7 @@ export function Profile({ route, points, currentToGo, height = 170 }: { route: R
   );
 }
 
-function PointRow({ p, route, length, open, onToggle }: { p: GeoPoint; route?: Route; length: number; open: boolean; onToggle: () => void }) {
+function PointRow({ p, route, length, open, onToggle, heads }: { p: GeoPoint; route?: Route; length: number; open: boolean; onToggle: () => void; heads?: string[] }) {
   const [busy, setBusy] = useState(false);
   const wikiUrl = p.wikiTitle ? `https://${p.wikiLang ?? 'de'}.wikipedia.org/wiki/${encodeURIComponent(p.wikiTitle.replace(/ /g, '_'))}` : undefined;
   return (
@@ -186,6 +190,7 @@ function PointRow({ p, route, length, open, onToggle }: { p: GeoPoint; route?: R
           {p.kind === 'anstieg' && climbText(p) && <span className="climb">{climbText(p)}</span>}
           {p.offsetM != null && p.offsetM >= 400 && <span className="small muted">· {offsetText(p.offsetM)}</span>}
         </div>
+        <Times p={p} heads={heads} />
         {p.summary && <div className="geo-sum">{p.summary}</div>}
         {open && (
           <div style={{ marginTop: 6 }}>
@@ -215,6 +220,50 @@ function PointRow({ p, route, length, open, onToggle }: { p: GeoPoint; route?: R
         {p.hidden ? <button className="btn small" onClick={() => updatePoint(p.id, { hidden: false })}>Einblenden</button>
           : <button className="btn small danger" title={p.source === 'wikipedia' ? 'Ausblenden' : 'Löschen'} onClick={() => removePoint(p)}>✕</button>}
       </div>
+    </div>
+  );
+}
+
+/** Durchfahrtszeiten aus der Marschtabelle. */
+export function Times({ p, heads }: { p: GeoPoint; heads?: string[] }) {
+  if (!p.times?.some(Boolean)) return null;
+  return (
+    <div className="times" title={heads?.length ? `Marschtabelle: ${heads.join(' · ')}` : 'Marschtabelle'}>
+      {p.times.map((t, i) => t && <span key={i}><small>{heads?.[i] ?? ''}</small> {t}</span>)}
+    </div>
+  );
+}
+
+function MarschPanel({ stage, length }: { stage: Stage; length: number }) {
+  const [text, setText] = useState('');
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const parsed = useMemo(() => (text.trim() ? parseMarschtabelle(text, length || undefined) : null), [text, length]);
+  return (
+    <div className="panel">
+      <div className="section-head"><h3>Marschtabelle</h3><span className="hint">Durchfahrtszeiten des Veranstalters</span></div>
+      {stage.scheduleHeads?.length ? <p className="small muted" style={{ margin: '0 0 6px' }}>Übernommen: Zeiten für {stage.scheduleHeads.join(' · ')}. Erneutes Einfügen ersetzt die Zeiten.</p> : null}
+      <p className="small muted" style={{ margin: '0 0 6px' }}>Tabelle aus dem Roadbook (PDF oder Excel) markieren, kopieren und einfügen – mit Kopfzeile, falls vorhanden. Erkannt werden km (ab Start oder bis Ziel), Ort und alle Zeitspalten. Zeiten kommen an vorhandene Punkte gleichen Namens, sonst entstehen neue Punkte; Bergwertungen, Sprints und Verpflegung werden als solche eingeordnet.</p>
+      <textarea rows={3} style={{ width: '100%' }} value={text} onChange={(e) => { setText(e.target.value); setMsg(null); }} aria-label="Marschtabelle einfügen" placeholder={'km\tkm à parcourir\tLocalité\t46 km/h\t44 km/h\t42 km/h\n0\t182.5\tLausanne\t13:10\t13:10\t13:10'} />
+      {parsed && (
+        <div className="small" style={{ marginTop: 4 }}>
+          Erkannt: <b>{parsed.rows.length} Zeilen</b>{parsed.heads.length ? ` · Zeiten: ${parsed.heads.join(' · ')}` : ''}
+          {parsed.rows.length > 0 && <span className="muted"> · z. B. km {parsed.rows[0].km} {parsed.rows[0].name} {parsed.rows[0].times.filter(Boolean).join(' / ')}</span>}
+          {parsed.warnings.map((w, i) => <span key={i} className="warn"> {w}</span>)}
+          {parsed.rows.length > 0 && (
+            <div className="row" style={{ marginTop: 6 }}>
+              <button className="btn small primary" onClick={async () => {
+                try {
+                  await createRestorePoint(`Vor Marschtabelle ${stageLabel(stage)}`);
+                  const r = await applyMarschtabelle(stage, parsed);
+                  setText(''); setMsg({ kind: 'ok', text: `Marschtabelle übernommen: ${r.matched} Zeiten an bestehende Punkte, ${r.added} neue Punkte.` });
+                } catch (e) { setMsg({ kind: 'err', text: (e as Error).message }); }
+              }}>Übernehmen</button>
+              <button className="btn small" onClick={() => setText('')}>Verwerfen</button>
+            </div>
+          )}
+        </div>
+      )}
+      {msg && <div className={`banner ${msg.kind}`} role="status">{msg.text}</div>}
     </div>
   );
 }
@@ -254,6 +303,7 @@ export function GeoLive({ race, stage }: { race: Race; stage: Stage }) {
   const key = `kmToGo:${race.id}:${stage.number}`;
   const saved = useLiveQuery(() => db.device.get(key).then((r) => r?.value as number | undefined), [key]);
   const length = route?.lengthKm ?? stage.distanceKm ?? 0;
+  const m = useMention();
   if (!points.length && !route) return null;
   const cur = saved ?? length;
   const set = (v: number) => void setDevice(key, Math.max(0, Math.min(length || 999, Math.round(v * 10) / 10)));
@@ -262,7 +312,7 @@ export function GeoLive({ race, stage }: { race: Race; stage: Stage }) {
   return (
     <div className="panel geo-live">
       <div className="row">
-        <h2 className="grow" style={{ margin: 0 }}>An der Strecke</h2>
+        <h2 className="grow" style={{ margin: 0 }}>Strecke</h2>
         <button className="btn small" onClick={() => set(cur + 1)} aria-label="1 km zurück">+1</button>
         <label className="sr-only" htmlFor="ktg">km to go</label>
         <input id="ktg" type="number" step="0.1" value={cur} onChange={(e) => set(Number(e.target.value))} style={{ width: 84, fontWeight: 700 }} />
@@ -273,13 +323,15 @@ export function GeoLive({ race, stage }: { race: Race; stage: Stage }) {
       {next.map((p, i) => {
         const d = Math.round((cur - kmToGo(length, p.km)) * 10) / 10;
         return (
-          <div key={p.id} className={`geo-live-row ${p.starred ? 'starred' : ''}`}>
+          <div key={p.id} className={`geo-live-row ${p.starred ? 'starred' : ''} ${m?.has(`geo:${p.id}`) ? 'said' : ''}`}>
             <div className="row" style={{ gap: 6 }}>
               <span className="geo-live-km">{fmtKm(kmToGo(length, p.km))}</span>
               <span className={`chip kindchip k-${p.kind}`}>{KIND_SHORT[p.kind]}</span>
-              <b>{p.name}</b>
+              <b className="grow">{p.name}</b>
               <span className="muted small">{d <= 0.05 ? 'jetzt' : `in ${fmtKm(d)} km`}</span>
+              <MentionBtn k={`geo:${p.id}`} label={p.name} />
             </div>
+            <Times p={p} heads={stage.scheduleHeads} />
             {p.kind === 'anstieg' && climbText(p) && <div className="climb">{p.climbLengthKm && d > 0.05 && d < p.climbLengthKm ? `am Anstieg · noch ${fmtKm(Math.max(0, d))} km zur Passhöhe · ` : ''}{climbText(p)}</div>}
             {(i < 2 || p.starred) && p.summary && <div className="small">{p.summary}</div>}
             {(i < 2 || p.starred) && p.notes && <RichView value={p.notes} className="small" />}

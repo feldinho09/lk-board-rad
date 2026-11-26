@@ -106,7 +106,10 @@ export async function mutate<R>(tables: DataTableName[], fn: (w: Writer) => Prom
       };
       return fn(w);
     });
-    setSaveState({ kind: 'ok', at: nowIso() });
+    const at = nowIso();
+    // für die Ordner-Sicherung: wann wurde zuletzt etwas geändert?
+    await db.device.put({ key: 'lastChange', value: at }).catch(() => undefined);
+    setSaveState({ kind: 'ok', at });
     return result;
   } catch (err) {
     setSaveState({ kind: 'error', at: nowIso(), message: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });

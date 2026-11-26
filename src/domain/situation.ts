@@ -29,3 +29,28 @@ export function updateSituation(stageId: string, fn: (groups: SituationGroup[]) 
   chain = run.catch(() => undefined);
   return run;
 }
+
+// ------------------------------------------------------------------ Schon erwähnt (pro Etappe)
+
+/** Kurzer, stabiler Schlüssel aus einem Text (für ★-Zeilen). */
+export function textKey(text: string): string {
+  let h = 5381;
+  const t = text.replace(/\s+/g, ' ').trim().toLowerCase();
+  for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+let mChain: Promise<unknown> = Promise.resolve();
+/** Als erwähnt markieren bzw. Markierung entfernen (auf frischem Stand, nacheinander). */
+export function toggleMentioned(stageId: string, key: string, on?: boolean): Promise<void> {
+  const run = mChain.then(async () => {
+    const st = await db.stages.get(stageId);
+    const cur = new Set(st?.mentioned ?? []);
+    const want = on ?? !cur.has(key);
+    if (want) cur.add(key); else cur.delete(key);
+    await updateStage(stageId, { mentioned: [...cur] });
+  });
+  mChain = run.catch(() => undefined);
+  return run;
+}
+export const resetMentioned = (stageId: string) => updateStage(stageId, { mentioned: [] });

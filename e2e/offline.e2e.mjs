@@ -80,16 +80,17 @@ try {
   // Wie beim echten Einfügen aus dem Browser: neben dem Text liegt das HTML mit den Fahrer-Links in der Zwischenablage
   await page.getByLabel('PCS-Startliste einfügen').evaluate((el) => {
     const dt = new DataTransfer();
-    dt.setData('text/html', '<a href="rider/marc-hirschi">HIRSCHI Marc</a><a href="rider/jonas-vingegaard-rasmussen">VINGEGAARD Jonas</a><a href="team/tudor-2027">Tudor</a>');
+    dt.setData('text/html', '<ul><li><span class="flag ch"></span><a href="rider/marc-hirschi">HIRSCHI Marc</a></li><li><span class="flag dk"></span><a href="rider/jonas-vingegaard-rasmussen">VINGEGAARD Jonas</a></li></ul><a href="team/tudor-2027">Tudor</a>');
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   await page.waitForSelector('text=Erkannt: 6 Fahrer');
   await page.waitForSelector('text=2 von 6 mit Link zur PCS-Fahrerseite');
   await page.getByRole('button', { name: 'Übernehmen', exact: true }).click();
   await page.waitForSelector('text=Übernommen: 6 neu');
-  const names = await page.locator('table.tbl tbody td:nth-child(2)').allTextContents();
+  const nats = await page.locator('table.tbl tbody td:nth-child(2) .nat').allTextContents();
+  const names = (await page.locator('table.tbl tbody td:nth-child(2)').allTextContents()).map((t) => t.replace(/[A-Z]{3}$/, ''));
   const slugs = await lk(async () => (await window.__lk.db.entries.toArray()).filter((e) => e.pcsSlug).map((e) => e.pcsSlug).sort().join(','));
-  check('Startliste', 'PCS-Startliste eingefügt: 6 Fahrer, Namen lesbar, nach Startnummer sortiert, PCS-Kennungen aus den Links', names.join('|') === 'Juan Ayuso|Giulio Ciccone|Marc Hirschi|Michael Storer|Jonas Vingegaard|Sepp Kuss' && slugs === 'jonas-vingegaard-rasmussen,marc-hirschi', `${names.join('|')} · ${slugs}`);
+  check('Startliste', 'PCS-Startliste eingefügt: 6 Fahrer, Namen lesbar, nach Startnummer sortiert, PCS-Kennungen aus den Links', names.join('|') === 'Juan Ayuso|Giulio Ciccone|Marc Hirschi|Michael Storer|Jonas Vingegaard|Sepp Kuss' && slugs === 'jonas-vingegaard-rasmussen,marc-hirschi' && nats.join(',') === 'SUI,DEN', `${names.join('|')} · ${slugs} · ${nats}`);
 
   // 3 Profil aus Startliste anlegen, Felder und Abschnitte bearbeiten
   await page.locator('tr', { hasText: 'Marc Hirschi' }).getByRole('button', { name: '+ Profil' }).click();
@@ -258,7 +259,44 @@ try {
   const sitTxt = await page.locator('.situation').textContent();
   check('Rennsituation', 'Gruppen mit Abstand und Startnummern; Klick auf Fahrer öffnet Karte mit Gruppe', sitChip.includes('Spitze') && sitTxt.includes('+1:40') && sitTxt.includes('Hirschi'), sitTxt.slice(0, 80));
 
+  // 9b4 Marschtabelle, Schon erwähnt, Nation, Ausfall, Sicherungshinweis
+  const noBackup = await page.locator('header a.badge', { hasText: 'Noch keine Sicherung' }).count();
+  await page.goto(URL + '#geo');
+  await page.locator('.geo-row', { hasText: 'Chillon' }).getByRole('button', { name: '★' }).click();
+  await page.getByLabel('Marschtabelle einfügen').fill('km\tOrt\t44 km/h\t40 km/h\n0\tLausanne\t13:10\t13:10\n20\tVilleneuve\t13:37\t13:40');
+  await page.waitForSelector('text=Erkannt: 2 Zeilen');
+  await page.getByRole('button', { name: 'Übernehmen', exact: true }).click();
+  await page.waitForSelector('text=Marschtabelle übernommen');
+  const vil = await page.locator('.geo-row', { hasText: 'Villeneuve' }).textContent();
+  check('Marschtabelle', 'Marschtabelle einfügen: Orte mit Durchfahrtszeiten je Schnitt', vil.includes('13:37') && vil.includes('40 km/h'), vil.slice(0, 80));
+  await page.goto(URL + '#live');
+  await page.waitForSelector('.still');
+  await page.locator('.still-row', { hasText: 'Chillon' }).locator('.mention-btn').click();
+  await page.waitForFunction(() => /1 von \d+ erwähnt/.test(document.querySelector('.still h2')?.textContent ?? ''));
+  const saidGeo = await page.locator('.geo-live-row.said', { hasText: 'Chillon' }).count();
+  const mentioned = await lk(async () => (await window.__lk.db.stages.toArray()).flatMap((s) => s.mentioned ?? []).length);
+  check('Schon erwähnt', '„Noch unterbringen“ zeigt ★-Punkte und ★-Themen; als erwähnt markiert, auch an der Strecke ausgegraut', saidGeo === 1 && mentioned === 1);
+  await page.getByLabel('Nation').selectOption('SUI');
+  await page.waitForFunction(() => document.querySelectorAll('nav.startlist button .grow').length === 1).catch(() => {});
+  const shown = await page.locator('nav.startlist button .grow').allTextContents();
+  check('Nation', 'Nationen aus den PCS-Flaggen; Filter zeigt nur Schweizer', shown.join('|') === 'Marc Hirschi', shown.join('|'));
+  await page.getByLabel('Nation').selectOption('');
+  await page.keyboard.type('21'); await page.keyboard.press('Enter');
+  await page.waitForSelector('.live-card h1:has-text("Jonas Vingegaard")');
+  await page.getByLabel('Ausfall Jonas Vingegaard').selectOption('dnf');
+  await page.waitForSelector('nav.startlist button.out >> text=Jonas Vingegaard');
+  const outTxt = await page.locator('nav.startlist button.out').textContent();
+  await page.screenshot({ path: `${screens}/09b4-live-erwaehnt.png` });
+  await page.getByRole('button', { name: 'Wieder im Rennen' }).click();
+  await page.waitForFunction(() => !document.querySelector('nav.startlist button.out'));
+  check('Ausfall', 'Aufgabe direkt in LIVE erfassen und zurücknehmen; Startliste zeigt DNF', outTxt.includes('DNF'), outTxt);
+  await page.goto(URL + '#sicherung');
+  const folderUi = await page.getByRole('button', { name: 'Ordner wählen …' }).count();
+  check('Sicherungsordner', 'Hinweis „Noch keine Sicherung“ im Kopf; Ordner-Sicherung wählbar (Chrome/Edge)', noBackup === 1 && folderUi === 1);
+
   // 9b5 Schriftgrösse und Stichworte
+  await page.goto(URL + '#live');
+  await page.waitForSelector('.live-board');
   await page.getByRole('button', { name: 'Schrift grösser' }).click();
   await page.waitForFunction(() => document.querySelector('.live-board').style.zoom === '1.1');
   await page.screenshot({ path: `${screens}/09b5-live-situation.png`, fullPage: false });

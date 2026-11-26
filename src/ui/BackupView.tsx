@@ -5,8 +5,69 @@ import { backupFileName, buildArchive, createRestorePoint, restoreFull, restoreP
 import { saveFile } from './host';
 import { confirmDialog } from './dialogs';
 import { fmtDate } from './state';
+import { CommitInput } from './inputs';
+import { chooseFolder, deviceInfo, findNewer, folderPermission, folderSupported, forgetFolder, importFromFolder, saveToFolder, type Offer } from '../backup/folderSync';
 
-const LABEL: Record<string, string> = { riders: 'Fahrer', races: 'Rennen', stages: 'Etappen', entries: 'Startlisten-Einträge', topics: 'Themen' };
+const LABEL: Record<string, string> = { riders: 'Fahrer', races: 'Rennen', stages: 'Etappen', entries: 'Startlisten-Einträge', topics: 'Themen', routes: 'Strecken', geo: 'Punkte an der Strecke', rundown: 'Zeilen Sendeablauf' };
+const when = (iso?: string) => (iso ? fmtDate(iso, { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–');
+
+/** Ordner-Sicherung für zwei Arbeitsplätze (z. B. zu Hause und im Studio über OneDrive). */
+function FolderPanel({ onMsg }: { onMsg: (m: { kind: 'ok' | 'err'; text: string }) => void }) {
+  const st = useLiveQuery(async () => {
+    const rows = await db.device.bulkGet(['syncDir', 'deviceName', 'lastFolderSave', 'lastImportChange']);
+    return { dir: rows[0]?.value as { name: string } | undefined, name: rows[1]?.value as string | undefined, save: rows[2]?.value as string | undefined, imported: rows[3]?.value as string | undefined };
+  }, []);
+  const [perm, setPerm] = useState<string>('none');
+  const [offer, setOffer] = useState<Offer | null | undefined>(undefined);
+  useEffect(() => { void deviceInfo(); void folderPermission(false).then(setPerm).catch(() => setPerm('denied')); }, [st?.dir]);
+  const err = (e: unknown) => onMsg({ kind: 'err', text: e instanceof Error ? e.message : String(e) });
+
+  if (!folderSupported()) {
+    return (
+      <div className="panel">
+        <h2>Sicherungsordner (zwei Arbeitsplätze)</h2>
+        <p className="small muted" style={{ margin: 0 }}>Dieser Browser kann nicht in einen Ordner schreiben. Bitte Chrome oder Edge verwenden – oder die Sicherung unten herunterladen und auf dem anderen Gerät wiederherstellen.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="panel">
+      <h2>Sicherungsordner (zwei Arbeitsplätze)</h2>
+      <p className="small muted" style={{ marginTop: 0 }}>Wähle einen Ordner, den beide Geräte sehen (z. B. in OneDrive). Dieses Gerät legt dort alle paar Minuten automatisch seinen Stand ab – in einer eigenen Datei. Liegt im Ordner ein neuerer Stand eines anderen Geräts, bietet das Center ihn zur Übernahme an. Vorher wird immer ein Wiederherstellungspunkt angelegt.</p>
+      <div className="fields">
+        <label className="field">Name dieses Geräts
+          <CommitInput value={st?.name} placeholder="z. B. Zuhause oder Studio" onCommit={(v) => { if (v.trim()) void setDevice('deviceName', v.trim()); }} />
+        </label>
+        <div className="field">Ordner
+          <div className="row" style={{ gap: 6 }}>
+            <b>{st?.dir ? st.dir.name : <span className="muted">keiner gewählt</span>}</b>
+            {st?.dir && perm === 'granted' && <span className="okc small">freigegeben</span>}
+            {st?.dir && perm === 'prompt' && <button className="btn small" onClick={async () => setPerm(await folderPermission(true))}>Freigeben</button>}
+            {st?.dir && perm === 'denied' && <span className="warn small">Zugriff verweigert – Ordner neu wählen</span>}
+          </div>
+        </div>
+      </div>
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn primary" onClick={async () => { try { const d = await chooseFolder(); if (d) { setPerm('granted'); const r = await saveToFolder(d); onMsg({ kind: 'ok', text: `Ordner verbunden. Gespeichert als „${r.file}“.` }); } } catch (e) { if ((e as { name?: string }).name !== 'AbortError') err(e); } }}>{st?.dir ? 'Anderen Ordner wählen' : 'Ordner wählen …'}</button>
+        {st?.dir && perm === 'granted' && <>
+          <button className="btn" onClick={async () => { try { const r = await saveToFolder(); onMsg({ kind: 'ok', text: `Gespeichert als „${r.file}“.` }); } catch (e) { err(e); } }}>Jetzt sichern</button>
+          <button className="btn" onClick={async () => { try { setOffer((await findNewer()) ?? null); } catch (e) { err(e); } }}>Nach neuerem Stand suchen</button>
+        </>}
+        {st?.dir && <button className="btn small" onClick={async () => { if (await confirmDialog('Ordner trennen? Die Dateien im Ordner bleiben erhalten.', 'Trennen')) { await forgetFolder(); setPerm('none'); } }}>Trennen</button>}
+      </div>
+      <p className="small" style={{ marginBottom: 0 }}>Zuletzt in den Ordner gesichert: {when(st?.save)}{st?.imported ? ` · zuletzt übernommen: Stand vom ${when(st.imported)}` : ''}</p>
+      {offer === null && <p className="small okc" style={{ marginBottom: 0 }}>Kein neuerer Stand eines anderen Geräts.</p>}
+      {offer && (
+        <div className="banner warn">
+          Neuerer Stand von <b>{offer.deviceName}</b> vom {when(offer.lastChange)}.{offer.localAlsoChanged && <> Auch hier wurde seither geändert – diese Änderungen werden ersetzt (bleiben im Wiederherstellungspunkt).</>}
+          <div className="row" style={{ marginTop: 6 }}>
+            <button className="btn small primary" onClick={async () => { try { await importFromFolder(offer.file); setOffer(undefined); onMsg({ kind: 'ok', text: `Stand von ${offer.deviceName} übernommen.` }); } catch (e) { err(e); } }}>Übernehmen</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function BackupView() {
   const points = useLiveQuery(() => db.restorePoints.orderBy('createdAt').reverse().toArray(), []) ?? [];
@@ -42,6 +103,7 @@ export function BackupView() {
 
   return (
     <main style={{ maxWidth: 900 }}>
+      <FolderPanel onMsg={setMsg} />
       <div className="panel">
         <h2>Sicherung herunterladen</h2>
         <p className="small muted" style={{ marginTop: 0 }}>Alle Daten liegen nur in diesem Browser. Lade regelmässig eine Sicherung herunter – sie enthält alle Fahrer, Rennen, Startlisten und Themen (ZIP mit Prüfsummen und einer offen lesbaren Fahrerliste).</p>

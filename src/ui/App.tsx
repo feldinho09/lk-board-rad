@@ -14,6 +14,7 @@ import { SearchDialog } from './SearchDialog';
 import { ProgramView } from './ProgramView';
 import { GeoView } from './GeoView';
 import { ThemeToggle } from './theme';
+import { SyncAgent } from './SyncAgent';
 
 const TABS = [
   ['live', 'LIVE'], ['fahrer', 'Fahrer'], ['rennen', 'Rennen'], ['themen', 'Themen'], ['programm', 'SRF-Programm'], ['geo', 'Geographisches'], ['pdf', 'PDF'], ['sicherung', 'Sicherung'],
@@ -69,6 +70,7 @@ function Header({ view, onSearch }: { view: string; onSearch: () => void }) {
         <button className="btn small" onClick={onSearch} title="Suche (Strg K)">Suche <kbd className="muted small">Strg K</kbd></button>
         <span className="grow" />
         <ThemeToggle />
+        <SyncAgent live={view === 'live'} />
         {save.kind === 'ok' && <span className="badge ok" title={`Zuletzt gespeichert ${new Date(save.at).toLocaleTimeString('de-CH')}`}>✓ Gespeichert</span>}
         {save.kind === 'error' && <span className="badge err" role="alert" title={save.message}>Speichern fehlgeschlagen</span>}
         <span className={`badge ${sw.controlled ? 'ok' : ''}`} title="Startet auch ohne Internet">{sw.controlled ? 'Offline bereit' : 'Offline noch nicht bereit'}</span>
